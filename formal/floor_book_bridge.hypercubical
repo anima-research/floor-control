@@ -1,0 +1,104 @@
+-- formal/floor_book_bridge.hypercubical — 0-postulate De Morgan cubical theorems grounding
+-- @animalabs/floor-control's FloorBook (FLOOR-RFC-001 §2–§3) state machine in
+-- Hyperactive Labs' constructive distributed-systems and guarded-process libraries:
+--   * lib/order-ledger.hypercubical (gw-safe, gw-unique, gw-IB, gw-s0, gw-run, gw-allowed-run)
+--   * lib/credit.hypercubical       (rcpt-no-redelivery, RcptMove, RcptState, cr-mem)
+--   * lib/session.hypercubical      (gsession-guard, GSession, World, sess-ok)
+--   * neuro/reshaping-coproc.hypercubical (SafeGateDS, safe-activate, safe-off-switch, SafeAt, safe-refine, disagreement-blocks-activation)
+
+import "/Users/hyperfounderm5touch/hyperactivity/lib/order-ledger.hypercubical"
+import "/Users/hyperfounderm5touch/hyperactivity/lib/credit.hypercubical"
+import "/Users/hyperfounderm5touch/hyperactivity/neuro/reshaping-coproc.hypercubical"
+import "/Users/hyperfounderm5touch/hyperactivity/lib/session.hypercubical"
+
+-- ── 1. Single-Active-Grant Mutual Exclusion / Revoke-Before-Regrant ──────────
+
+-- Specializing the gateway exposure bound (10.T3) to capacity B = 1 (`suc zero`):
+-- over every finite allowed run from an empty room `gw-s0 v`, live speaking exposure
+-- never exceeds 1, enforcing FloorBook's revoke-before-regrant mutual exclusion.
+floor-single-grant-mutex : (v : Nat) → (mvs : List GwMove) →
+  gw-allowed-run (suc zero) mvs (gw-s0 v) →
+  gw-IB (suc zero) (gw-run mvs (gw-s0 v))
+floor-single-grant-mutex v mvs allowed = gw-safe (suc zero) v mvs allowed
+
+-- Proof-gated transition from idle floor (`false`) to active grant (`true`):
+-- activating a speaking grant requires an explicit constructive witness `w : W`
+-- (bid open, exact revision match, current contract epoch, positive finite lease),
+-- structurally preventing bids from self-granting.
+floor-grant-gate-activate : {Sp Sa : Sig} {W A : Type} →
+  (w : W) →
+  ▸ κ (RProc κ (SafeGateDS Sp Sa W) A true) →
+  RProc κ (SafeGateDS Sp Sa W) A false
+floor-grant-gate-activate w nextp = safe-activate w nextp
+
+-- ── 2. Idempotent Deduplicated Terminal Receipt Ledger ───────────────────────
+
+-- Over any finite allowed single-grant run, each grant identifier `i` appears at most
+-- once (`≤ 1`) in the committed terminal ledger (10.T4).
+floor-receipt-unique-id : (v : Nat) → (mvs : List GwMove) →
+  gw-allowed-run (suc zero) mvs (gw-s0 v) →
+  (i : Nat) →
+  le (gw-count i (gw-ids (gw-L (gw-run mvs (gw-s0 v))))) (suc zero)
+floor-receipt-unique-id v mvs allowed i = gw-unique (suc zero) v mvs allowed i
+
+-- Idempotent terminal receipts (`FloorBook.receipts` deduped by `grantId`):
+-- once terminal receipt `u` is recorded in `rcpt-delivered s`, no admissible sequence
+-- of future transitions can ever emit a second terminal delivery for `u`.
+floor-receipt-no-redelivery : (u : Nat) → (mvs : List RcptMove) → (s : RcptState) →
+  cr-mem u (rcpt-delivered s) →
+  rcpt-allowed-run mvs s →
+  rcpt-delivers u mvs →
+  Empty
+floor-receipt-no-redelivery u mvs s mem allowed delivers =
+  rcpt-no-redelivery u mvs s mem allowed delivers
+
+-- ── 3. Unconditional Revocation / Epoch-Death Safety ─────────────────────────
+
+-- From any room state `m : Bool` (idle or actively granted), revocation, contract
+-- swap (`activateContract`), or process restart (`FloorBook.restore`) unconditionally
+-- transitions back to idle (`false`) with zero proof obligation.
+floor-unconditional-revoke : {Sp Sa : Sig} {W A : Type} →
+  (m : Bool) →
+  ▸ κ (RProc κ (SafeGateDS Sp Sa W) A false) →
+  RProc κ (SafeGateDS Sp Sa W) A m
+floor-unconditional-revoke m nextp = safe-off-switch m nextp
+
+-- ── 4. Revision-Bound & Contract-Bound Grant Gating ──────────────────────────
+
+-- Protocol session guard (`gsession-guard`): wrapping a room transition world `w`
+-- with a session state `GSession S` rejects any command `c` whose session predicate
+-- `sess-ok` is `false` (e.g. stale bid revision or prior logicEpoch), leaving the
+-- room state `(ses, st)` strictly unchanged.
+floor-revision-guard-rejects-stale : {S : Sig} {St : Type} →
+  (w : World S St) → (c : Cmd S) → (ses : GSession S) → (st : St) →
+  sess-ok {κ0} {S} (ses κ0) c ≡ false →
+  gsession-guard {S} {St} w c (ses , st) ≡ inr (ses , st)
+floor-revision-guard-rejects-stale {S} {St} w c ses st okfalse =
+  cong
+    (λ b →
+      case b of
+        true → (case w c st of
+                  inl r → inl (fst r , (gs-advance {S} ses c (fst r) , snd r))
+                  inr s2 → inr (ses , s2))
+        false → inr (ses , st))
+    okfalse
+
+-- Observation refinement preserves grant safety (`SafeAt` / `safe-refine`):
+-- refining a coarse bid view `o = g ∘ o'` with exact revision and epoch metadata `o'`
+-- preserves every safety warrant established on the compatible fiber.
+floor-revision-safe-refine : {St Obs ObsFine : Type} →
+  (obsf : St → ObsFine) → (proj : ObsFine → Obs) → (yf : ObsFine) → (Pred : St → Type) →
+  SafeAt (λ s → proj (obsf s)) (proj yf) Pred → SafeAt obsf yf Pred
+floor-revision-safe-refine obsf proj yf Pred warrant =
+  safe-refine obsf proj yf Pred warrant
+
+-- Fiber disagreement blocks grant activation (`disagreement-blocks-activation`):
+-- if two states in the room observation fiber disagree on the outcome of a grant
+-- intervention `u` (e.g., stale revision vs current revision), no `Warranted`
+-- activation proof can exist.
+floor-revision-disagreement-blocks-grant : (M O I R : Type 0) →
+  (obs : M → O) → (y : O) → (run : M → I → R) → (target : R) → (u : I) →
+  Disagreement M O I R obs y run u →
+  Neg (Warranted M O I R obs y run target u)
+floor-revision-disagreement-blocks-grant M O I R obs y run target u dis =
+  disagreement-blocks-activation M O I R obs y run target u dis

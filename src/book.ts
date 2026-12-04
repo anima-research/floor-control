@@ -40,6 +40,8 @@ export class FloorBook {
   private contract: LogicContract | null = null;
   private contractDigest = '';
   private bids = new Map<string, Bid>();
+  /** O(1) index from participantId to their sole active (open/granted/stale/suspended) bidId. */
+  private activeBidByParticipant = new Map<string, string>();
   private activeGrant: Grant | null = null;
   private receipts = new Map<string, Receipt>();
   private events: FloorEvent[] = [];
@@ -69,8 +71,9 @@ export class FloorBook {
     if (this.activeGrant && this.activeGrant.state !== 'terminal') {
       this.terminate(this.activeGrant.grantId, 'revoked', now, 'contract change');
     }
-    for (const bid of this.bids.values()) {
-      if (bid.state === 'open' || bid.state === 'granted') {
+    for (const bidId of this.activeBidByParticipant.values()) {
+      const bid = this.bids.get(bidId);
+      if (bid && (bid.state === 'open' || bid.state === 'granted')) {
         bid.state = 'stale';
         this.emit('bid/staled', now, { bidId: bid.bidId, reason: 'contract change' });
       }
@@ -109,8 +112,9 @@ export class FloorBook {
   ): Bid {
     if (!this.contract) throw new Error('no active contract: bids bind a contract they acknowledge');
     if (this.bids.has(env.bidId)) throw new Error(`bid ${env.bidId} already exists`);
-    for (const existing of this.bids.values()) {
-      if (existing.participantId !== env.participantId) continue;
+    const existingId = this.activeBidByParticipant.get(env.participantId);
+    const existing = existingId !== undefined ? this.bids.get(existingId) : undefined;
+    if (existing) {
       if (existing.state === 'granted') {
         throw new Error(`${env.participantId} holds a granted bid (${existing.bidId}); release or decline before rebidding`);
       }
@@ -156,6 +160,7 @@ export class FloorBook {
       ignoredOffers: 0,
     };
     this.bids.set(bid.bidId, bid);
+    this.activeBidByParticipant.set(bid.participantId, bid.bidId);
     this.emit('bid/created', now, { bidId: bid.bidId, participantId: bid.participantId, readinessKind: bid.readinessKind });
     return bid;
   }
@@ -196,6 +201,7 @@ export class FloorBook {
     const bid = this.mustBid(bidId);
     if (bid.state === 'granted') throw new Error('cancel the grant, not the bid, once granted');
     bid.state = 'cancelled';
+    this.clearActiveBid(bid);
     this.emit('bid/cancelled', now, { bidId });
   }
 
@@ -206,6 +212,7 @@ export class FloorBook {
       throw new Error(`bid ${bidId} is ${bid.state}; only open/stale bids substitute`);
     }
     bid.state = 'substituted';
+    this.clearActiveBid(bid);
     this.emit('bid/substituted', now, { bidId, recordedAs });
   }
 
@@ -214,7 +221,12 @@ export class FloorBook {
   }
 
   openBids(): Bid[] {
-    return this.listBids().filter((b) => b.state === 'open');
+    const open: Bid[] = [];
+    for (const bidId of this.activeBidByParticipant.values()) {
+      const bid = this.bids.get(bidId);
+      if (bid && bid.state === 'open') open.push(bid);
+    }
+    return open;
   }
 
   // ── Grants (§2.2, §2.3) — logic-only entry via LogicHandle ──
@@ -340,8 +352,9 @@ export class FloorBook {
    *  carried no head) reactivates on any advance. Idempotent — a repeated
    *  head is not an advance. */
   noteHead(headId: string, now: number): void {
-    for (const bid of this.bids.values()) {
-      if (bid.state !== 'suspended') continue;
+    for (const bidId of this.activeBidByParticipant.values()) {
+      const bid = this.bids.get(bidId);
+      if (!bid || bid.state !== 'suspended') continue;
       if (bid.suspendedOnHead === headId) continue;
       bid.state = 'open';
       bid.suspendedOnHead = undefined;
@@ -384,9 +397,11 @@ export class FloorBook {
     } else if (g && g.state === 'accepted' && g.leaseUntil <= now) {
       this.terminate(g.grantId, 'lease-expired', now);
     }
-    for (const bid of this.bids.values()) {
-      if (bid.state === 'open' && bid.expiresAt !== null && bid.expiresAt <= now) {
+    for (const bidId of this.activeBidByParticipant.values()) {
+      const bid = this.bids.get(bidId);
+      if (bid && bid.state === 'open' && bid.expiresAt !== null && bid.expiresAt <= now) {
         bid.state = 'expired';
+        this.clearActiveBid(bid);
         this.emit('bid/cancelled', now, { bidId: bid.bidId, reason: 'expired' });
       }
     }
@@ -404,6 +419,7 @@ export class FloorBook {
       bid.ignoredOffers += 1;
       if (bid.ignoredOffers >= FloorBook.LAPSE_AFTER_IGNORED_OFFERS && bid.state === 'open') {
         bid.state = 'lapsed';
+        this.clearActiveBid(bid);
         this.emit('bid/lapsed', now, {
           bidId: bid.bidId,
           participantId: bid.participantId,
@@ -471,6 +487,9 @@ export class FloorBook {
       if (bid.state === 'open' || bid.state === 'granted') {
         const revived: Bid = { ...bid, state: 'stale' };
         book.bids.set(revived.bidId, revived);
+        if (!book.activeBidByParticipant.has(revived.participantId)) {
+          book.activeBidByParticipant.set(revived.participantId, revived.bidId);
+        }
         book.emit('bid/staled', now, { bidId: bid.bidId, reason: 'process restart — revalidation required' });
       }
     }
@@ -510,7 +529,12 @@ export class FloorBook {
       // Declined/revoked/expired turns return the bid to the book so the
       // participant may be matched again; released/completed consume it.
       // (Lapse, when due, is applied by expireOffer after this returns.)
-      bid.state = terminal === 'released' || terminal === 'completed' ? 'cancelled' : 'open';
+      if (terminal === 'released' || terminal === 'completed') {
+        bid.state = 'cancelled';
+        this.clearActiveBid(bid);
+      } else {
+        bid.state = 'open';
+      }
     }
     this.activeGrant = g; // kept for receipt lineage; liveGrant getter filters terminal
     const isExpiry = terminal === 'offer-expired' || terminal === 'lease-expired';
@@ -521,6 +545,12 @@ export class FloorBook {
       ...(reason ? { reason } : {}),
     });
     return receipt;
+  }
+
+  private clearActiveBid(bid: Bid): void {
+    if (this.activeBidByParticipant.get(bid.participantId) === bid.bidId) {
+      this.activeBidByParticipant.delete(bid.participantId);
+    }
   }
 
   private mustBid(bidId: string): Bid {
