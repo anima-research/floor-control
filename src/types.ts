@@ -7,6 +7,8 @@
  * possible.
  */
 
+import type { DeclineCause, RevokeCause } from './codes.js';
+
 /** §2.1 — the stable bid envelope. Payload beyond this is contract-defined. */
 export interface BidEnvelope {
   roomId: string;
@@ -27,6 +29,24 @@ export interface BidEnvelope {
 }
 
 export type ReadinessKind = 'intent' | 'prepared' | 'manual' | 'urgent';
+
+/** §6 — the identity class the transport adapter authenticated at join
+ *  (persona/webhook/harness identity = agent; a user account = human).
+ *  Structural: never a classification of text, timing or display name. */
+export type ParticipantKind = 'human' | 'agent';
+
+/** §6 emission coalescing — the burst hold is ARBITER state on the live
+ *  grant. It belongs to exactly one (grantId, generation); each qualifying
+ *  send moves lastSpeechAt and sets releaseAt = min(at + burstReleaseMs,
+ *  leaseUntil). A debounce inside the lease, not a lease. */
+export interface BurstHold {
+  grantId: string;
+  /** processEpoch#logicEpoch at the time of the hold — epoch death (§2.3)
+   *  ends a hold by making this stale. */
+  generation: string;
+  lastSpeechAt: number;
+  releaseAt: number;
+}
 
 export type BidState =
   | 'open'
@@ -51,7 +71,12 @@ export type BidState =
    *  grants; re-entry requires an explicit fresh bid. The lapse records
    *  facts, not motive — it never claims the participant departed.
    *  (Trial FINDING-9; ruling by Mica 2026-08-13, K=3.) */
-  | 'lapsed';
+  | 'lapsed'
+  /** Terminal: the bid's owner spoke on it — its grant was accepted (§9
+   *  `bid/consumed by=accepted`). A consumed revision is never re-offered,
+   *  whatever its grant's own terminal turns out to be (released, revoked,
+   *  lease-expired): the turn happened. Re-entry is a fresh bid. */
+  | 'consumed';
 
 export interface Bid extends BidEnvelope {
   state: BidState;
@@ -108,8 +133,25 @@ export interface Receipt {
   at: number;
   /** Medium-reported boundary when a turn was cut (voice: voiced/unvoiced). */
   boundary?: { voiced?: string; unvoiced?: string; estimated?: boolean };
-  reason?: string;
+  /** Why, as a code from §9's closed set (a decline or revoke cause). There
+   *  is no free-text reason field: an explanation is room traffic. */
+  cause?: DeclineCause | RevokeCause;
 }
+
+/** §3 — where a contract's `idleAfterMs` came from. It is a static,
+ *  digested contract value with a STATED provenance, never a runtime-
+ *  adaptive one: a re-calibration is a contract revision (new logicEpoch),
+ *  as any knob change is. */
+export type IdleProvenance =
+  /** The trial's 60 s, tuned to a standing-ready bot fleet — a lab value,
+   *  labelled as such, not a measurement of any room. */
+  | { kind: 'lab-default'; note: string }
+  /** A completed stage-0a measurement of the room's own binding, cited by
+   *  the receipt: the aggregate report's digest (declared in the receipt's
+   *  manifest) and the deterministic rule that produced the number. */
+  | { kind: 'measured'; receipt: string; reportSha256: string; rule: string; room: string }
+  /** An operator set it for a run and said so. Not a measurement. */
+  | { kind: 'operator'; note: string };
 
 /** §3 — the announced logic contract: a real policy boundary. Versioned,
  *  digested, acknowledged before bids/grants bind it. */
@@ -165,6 +207,11 @@ export interface FloorEvent {
     | 'bid/lapsed'
     | 'bid/suspended'
     | 'bid/reactivated'
+    /** §9 / §12 0b: the one exactly-once terminal for a bid REVISION —
+     *  `by` names which of the closed set consumed it. Re-affirmation of
+     *  a staled revision bumps the revision, so the same bidId can be
+     *  consumed again only as a later revision. */
+    | 'bid/consumed'
     /** A service invariant failed (e.g. an offer reached a suspended
      *  revision). Distinct from degradation telemetry: this is the book
      *  reporting itself, loudly. */
