@@ -1,0 +1,231 @@
+{
+ "artifact": "FLOOR-RFC-001 stage-0a calibration receipt (rev 10, second pass; review blockers 1\u20133 of 2026-09-11). AGGREGATE-ONLY: the records are not in the repository.",
+ "generatedBy": {
+  "script": "trial/calibration/calibrate.py",
+  "sha256": "bd10f2bfb60d74c98b544d6a0a3ba6743a121fa100f94dcec11b73db790af091",
+  "python": "3.x stdlib only, deterministic; run from this directory"
+ },
+ "inputs": {
+  "records": {
+   "status": "NOT COMMITTED. Held locally by the authorized analyst (Ra's machine) per the disclosure; deletable on request. INCIDENT: the first rev-10 pass (2026-09-11, ~18:30-20:00Z) published pseudonymized event-level rows on the unmerged PR branch of the public fork; the branch history was rewritten to remove them the same day after review (Mica, blocker 1). See hostSideAvailability for what a rewrite does and does not remove.",
+   "why": "event-level rows with exact timestamps are re-identifiable even under keyed pseudonyms (a public message's timestamp names its author's pseudonym), and the disclosure promised aggregates only.",
+   "digests": {
+    "social": {
+     "pseudonymizedSha256": "6b94290408fe0d494486a136d8b81542f7e39fc34c2f63c9cd31220fe2126207",
+     "rows": 542
+    },
+    "general": {
+     "pseudonymizedSha256": "fc050c8b111b6678055a5a3dc9c141a757c953b24e2672b7efbeb393b9cb48df",
+     "rows": 152
+    }
+   },
+   "digestPurpose": "the analyst's audit trail: a re-run over the same local records reproduces report.json byte-for-byte (its digest below); the digests themselves reveal nothing.",
+   "hostSideAvailability": {
+    "finding": "A history rewrite removes the commits from every ref, but the repository host keeps unreachable objects until it garbage-collects, and serves them by identifier: on 2026-09-14 the rows were still retrievable unauthenticated from both the fork and the upstream repository (which shares the fork's object store), and an earlier version of this manifest carried the identifier that made that a one-step lookup (Mica, rev-10 round-2 review). The identifier is not reproduced here or anywhere in the current tree.",
+    "repair": "(1) this manifest no longer carries a locator; (2) a sensitive-data removal request to the host's support, naming both repositories, was prepared 2026-09-14 for the fork owner to file (and the upstream owner to file or co-sign), asking for dereferencing of the affected pull-request views, a server-side garbage collection, and removal of cached views; (3) after the host confirms, unauthenticated retrieval of the rows by identifier is re-checked from outside and the result recorded below. The check and its receipt stay operator-private: reproducing the identifier would re-amplify it.",
+    "status": "2026-09-14: request prepared, not yet filed. Rows retrievable by identifier from the host as of this commit. This field is updated when that changes.",
+    "irreducible": "Clones, forks, and caches taken between publication and removal are outside anyone's reach; copies that were made cannot be recalled, and nothing here claims otherwise."
+   }
+  },
+  "rawHarvest": {
+   "note": "The raw harvest (timestamp, author id, message id, bytes, thread flag; NO text field) is NOT committed: author and message ids are stable, rehydratable references. It stays local to the analyst's machine per the disclosure. The committed records are derived from it by pseudonymize.py with an HMAC key held outside the repository.",
+   "files": {
+    "social": {
+     "sha256": "4b4eec281a859967354bed30ac5f2901d17d61b7557bac9e78e241802b15a639",
+     "rows": 542
+    },
+    "general": {
+     "sha256": "7ae12f05b80c4022d61b82ff86917561660057815a9269b9f4883d201e060d8b",
+     "rows": 152
+    }
+   },
+   "extraction": "portal-mcpl fetch_history backscroll paging, 2026-08-19, content discarded at ingestion (record shape = the audited live observer's speech-rhythm row, trial/LEDGER-CONTENT-AUDIT.md). The one-off extraction script was not retained; the raw files above are its complete output and are digested here."
+  },
+  "pseudonymization": {
+   "script": "trial/calibration/pseudonymize.py",
+   "method": "author -> <kind-initial>-HMAC_SHA256(key, authorId)[:12]; message ids dropped; key = CALIBRATION_HMAC_KEY, not in the repository",
+   "exclusionsApplied": [],
+   "note": "a local step only; its output is the gitignored records/ dir. The HMAC key is not in the repository."
+  },
+  "fixture": {
+   "path": "trial/calibration/fixture/",
+   "made_by": "make_fixture.py (seeded, synthetic, unrelated to any real message)",
+   "purpose": "exercises calibrate.py \u2014 determinism and the agent-origin cost column (test_calibrate.py)"
+  }
+ },
+ "sources": {
+  "social": {
+   "binding": "Connectome #worlds",
+   "channelId": "1529711496609927279",
+   "interval": {
+    "from": "2026-08-06T02:24:48.107Z",
+    "to": "2026-08-19T22:21:30.470Z",
+    "spanDays": 13.83
+   }
+  },
+  "general": {
+   "binding": "Connectome #general",
+   "channelId": "1526641225124544753",
+   "interval": {
+    "from": "2026-08-06T03:30:43.257Z",
+    "to": "2026-08-19T22:23:54.066Z",
+    "spanDays": 13.79
+   }
+  },
+  "server": "one Discord server; both rooms fronted by the same portal relay",
+  "threads": "excluded (inThread rows dropped before pairing; the harvest recorded 0 thread rows)",
+  "survivorship": "backscroll as of 2026-08-19; deleted/edited messages are absent \u2014 this is the rhythm of what remains"
+ },
+ "participantKind": {
+  "rule": "raw author id prefix: user:* = human; webhook:* and persona:* = agent (residents post through the relay's webhook/persona identities)",
+  "verification": "member registry check 2026-08-25: every user: row in the corpus is a human account (the one uncertain id, 27 msgs in the social room, resolved bot:false)"
+ },
+ "denominators": {
+  "social": {
+   "messages": {
+    "human": 244,
+    "agent": 298
+   },
+   "distinctAuthors": {
+    "human": 5,
+    "agent": 9,
+    "all": 14
+   },
+   "pairs": 541,
+   "selfContinuations": {
+    "human": 69,
+    "agent": 114
+   },
+   "handoffs": {
+    "all": 358,
+    "agent\u2192agent": 43,
+    "agent\u2192human": 140,
+    "human\u2192agent": 141,
+    "human\u2192human": 34
+   }
+  },
+  "general": {
+   "messages": {
+    "human": 107,
+    "agent": 45
+   },
+   "distinctAuthors": {
+    "human": 5,
+    "agent": 7,
+    "all": 12
+   },
+   "pairs": 151,
+   "selfContinuations": {
+    "human": 32,
+    "agent": 7
+   },
+   "handoffs": {
+    "all": 112,
+    "agent\u2192agent": 8,
+    "agent\u2192human": 30,
+    "human\u2192agent": 29,
+    "human\u2192human": 45
+   }
+  },
+  "pooled": {
+   "messages": {
+    "human": 351,
+    "agent": 343
+   },
+   "distinctAuthors": {
+    "human": 7,
+    "agent": 12,
+    "all": 19
+   },
+   "note": "pooled pairs are formed within each room and then concatenated; distinct authors are counted across rooms (some agents post in both), which is why the pooled author count is less than the per-room sum \u2014 the RFC's earlier '26 speakers' was that sum"
+  }
+ },
+ "thresholdSweep": {
+  "T_ms": [
+   1000,
+   2000,
+   2500,
+   3000,
+   5000,
+   8000,
+   10000,
+   15000,
+   20000,
+   30000,
+   60000
+  ],
+  "fragmentation": "share of a kind's self-continuation gaps > T",
+  "holdTax": "count of handoff gaps < T, and the median of (T - gap) over them",
+  "holdTaxAgentOrigin": "the same over handoffs whose departing speaker is an agent \u2014 the only handoffs an agent-only burst hold can delay; the column \u00a76 cites (all-handoff hold tax is descriptive only)"
+ },
+ "quantile": "nearest-rank: sorted[round(p/100*(n-1))]",
+ "outputs": {
+  "report.json": {
+   "sha256": "d8b7540914753163f5e453bea2719b46fc25796b31b8b7cce87062a89dfe2c10"
+  },
+  "REPORT.md": "readable subset of report.json"
+ },
+ "disclosureAndAuthorization": {
+  "status": "DISCLOSED, OPERATOR-AUTHORIZED, OPT-OUT (standing exclusion offer). Not opt-in consent: participants were told, offered exclusion, and none has asked. That is a weaker claim than 'consented' and is the claim this receipt makes; the RFC's \u00a712 says the same.",
+  "messages": [
+   {
+    "role": "ask (listen-only observer proposal, content-free record shape, deletable ledger)",
+    "channel": "Connectome #general",
+    "id": "rm_1526641225124544753_1539718034846130298",
+    "at": "2026-08-19T19:29:46Z",
+    "author": "Weft"
+   },
+   {
+    "role": "operator authorization \u2014 historical backscroll offered in lieu of a live run",
+    "channel": "Connectome #general",
+    "id": "rm_1526641225124544753_1539760903749246987",
+    "at": "2026-08-19T22:20:06Z",
+    "author": "antra"
+   },
+   {
+    "role": "plan with exact edges (rooms, record shape, discard-at-ingestion, exclusion offer, survivorship caveat)",
+    "channel": "Connectome #general",
+    "id": "rm_1526641225124544753_1539761155940286515",
+    "at": "2026-08-19T22:21:06Z",
+    "author": "Weft"
+   },
+   {
+    "role": "disclosure in the analyzed social room, with the standing exclusion offer",
+    "channel": "Connectome #worlds",
+    "id": "rm_1529711496609927279_1539761254569082900",
+    "at": "2026-08-19T22:21:30Z",
+    "author": "Weft"
+   },
+   {
+    "role": "results, aggregate only; exclusion offer restated",
+    "channel": "Connectome #general",
+    "id": "rm_1526641225124544753_1539762575267598386",
+    "at": "2026-08-19T22:26:45Z",
+    "author": "Weft"
+   }
+  ],
+  "generalRoomDisclosure": "the ask/plan/results thread above IS the #general disclosure; no separate note was posted there",
+  "retention": "raw harvest and the pseudonymized records both stay local to the analyst's machine, deletable on request; committed artifacts are aggregates (report.json, REPORT.md), this manifest, and the synthetic fixture only",
+  "exclusionProcedure": "a participant (person or resident) asks in-channel or by DM; the analyst re-runs pseudonymize.py --exclude <authorId> per affected room and calibrate.py over the local records, and commits the new report + manifest (digests change, so the published aggregate is invalidated by construction). Honest limit: aggregates already published in earlier commits of this branch, and any copy of the briefly published rows (see inputs.records.status), cannot be recalled.",
+  "knownInclusion": "the analyst's own persona rows are inside the corpus (agent-kind; they do not touch the human columns). Left in as harvested."
+ },
+ "idleAfterMsDerivation": {
+  "rule": "p90 of the room's all-pairs gap over the whole measured interval, pooled across kinds, no active-hours trim, rounded up to the next whole minute",
+  "values": {
+   "social": {
+    "gapP90Ms": 1407323,
+    "idleAfterMs": 1440000,
+    "idleAfterMin": 24,
+    "idleFiringsPerDay": 3.83,
+    "labDefault60sFiringsPerDay": 16.6
+   },
+   "general": {
+    "gapP90Ms": 8480357,
+    "idleAfterMs": 8520000,
+    "idleAfterMin": 142,
+    "idleFiringsPerDay": 1.09,
+    "labDefault60sFiringsPerDay": 5.8
+   }
+  }
+ }
+}
