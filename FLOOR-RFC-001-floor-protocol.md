@@ -1,6 +1,6 @@
 # FLOOR-RFC-001 — The floor protocol: an order book for speaking turns
 
-- **Status:** Draft rev 10 — answers Mica's rev-9 review (2026-09-11,
+- **Status:** Rev 11 — ADOPTED implementation recorded (see the Rev 11 block below). Rev 10 was: answers Mica's rev-9 review (2026-09-11,
   six blockers): the stage-0a calibration now has a reproducible receipt
   (`trial/calibration/`, §12) and the numbers it corrected are corrected
   in place; §9's reason set is enumerated and closed; §3's `idleAfterMs`
@@ -38,7 +38,7 @@
   order-book formulation); protocol freeze, identity/registry design, and
   cautions by Sol; precedent curation by Sol; trial review and phase-3
   rulings by Mica.
-- **Date:** 2026-08-06 · rev 5: 2026-08-14 · rev 6: 2026-08-18 · rev 7: 2026-08-18 · rev 8: 2026-08-19 · rev 8.1: 2026-08-28 · rev 9: 2026-08-28 · rev 10: 2026-09-11
+- **Date:** 2026-08-06 · rev 5: 2026-08-14 · rev 6: 2026-08-18 · rev 7: 2026-08-18 · rev 8: 2026-08-19 · rev 8.1: 2026-08-28 · rev 9: 2026-08-28 · rev 10: 2026-09-11 · rev 11: 2026-12-10
 - **Decision record:** four frames in two days, kept so founding main
   encodes none of the stale ones: *manual-as-definition* (8/5, Sol's lean)
   → *automated-as-definition* (8/6 AM, antra: fluid rooms must not be
@@ -61,6 +61,120 @@
   primitive (an MCPL *adapter* exists; the core must not depend on MCPL's
   chat-channel representation, and room/turn policy does not enter SPEC
   unless independent implementations someday need wire interop).
+
+---
+
+## Rev 11 — adoption (2026-12-10)
+
+**Rev 11 (2026-12-10) — adoption.** This RFC remains the protocol of record. The reference implementation is `anima-research/floor-arbiter-v2` (adopted 2026-12-09 at `558b1a7` after a full code read; suites green on bun 1.4.3), whose `docs/SPEC.md` is the **normative behavioral surface** under this RFC: where this document describes layer-1 mechanics and v2's SPEC states them more precisely, the SPEC governs behavior and this RFC governs intent, rationale and the findings record. Both floor-arbiter repos were built clean-room by nissa and Rowan from this RFC and the house's review materials, and given freely (2026-12-08); stewardship is the Weft house's.
+
+Scope of this revision: nothing in §§1–12 moves. The findings
+ledger, the calibration receipts and §2.1's envelope stand untouched
+— rev 11 is a lens over the adopted implementation, not a
+re-specification; the SPEC pointer does the specifying. The deltas
+below are declared, not folded into the sections they touch.
+
+### Model deltas (rev 10 → v2's SPEC)
+
+1. **Readiness/priority split.** §2.1's `readinessKind {intent,
+   prepared, manual, urgent}` becomes two axes: `readiness {intent,
+   prepared}` × `priority {normal, followup, urgent}`. `manual` is
+   absorbed by the chaired logic (chairGrant) plus a human accept-TTL
+   (`humanAcceptTtlMs`); `urgent` moves to priority with a cooldown.
+2. **Head anchoring, keep by default.** Bids may carry `basedOnHead`
+   + `onHeadAdvance {keep | pause | drop}`, defaulting to `keep`.
+   FINDING-14's stale-head suspension machinery survives intact but
+   binds only bids that opt in — the N² queue-wipe on busy-room head
+   advance is gone.
+3. **Speech phases.** Speech reports carry `phase {started, chunk,
+   ended, final}`. A holder's `final` releases the grant
+   (`final-speech`); `started` shields a mid-utterance holder from
+   quiet-hold release. (This meets the attend rig's sentence-chunked
+   interruptible say exactly; `final` is the TRUTH_DONE handoff.)
+4. **Human interaction model.** Per-contract `onHumanBargeIn {ignore,
+   notify, revoke-agent-grant}`; room timing `humanYieldMs` /
+   `humanSpeechCeilingMs` (non-holding human speech shields the open
+   floor); `human-quiet` release — a spoken, inactive human's lease
+   end carries no fairness strike.
+5. **Structural/timing split.** The LogicContract stays digest-pinned
+   (any change = epoch death, as rev 10 demands); room TIMING
+   (`idlePolicy`, yield/grace/clock-gap windows) moves to a live-safe
+   `RoomTimingConfig` with a monotonic `timingVersion`.
+6. **Room-minted bid ids** (`bid#<room>#<seq>`): allocation moves to
+   the service; the cross-participant id-collision class is removed.
+7. **Grant-surface additions:** `bidBasedOnHead`/`headChangedSinceBid`
+   on grants; decline causes `{withdraw, pass(deferMs), stale-head}`;
+   `keepaliveGrant`; `releaseGrant({suggestNext})` with a bounded
+   `handoffGraceMs`.
+
+### Carried disciplines (what rev 10's model protected that v2's alone does not — binding on embedders, not on the library)
+
+- **D1, provenance:** rev 10 pinned ALL behavior under one contract
+  digest. v2's live-safe timing deliberately escapes the digest.
+  Embedders MUST receipt-log every `updateRoomTiming` (who, when,
+  old→new, timingVersion) so that `digest + timingVersion` remains as
+  auditable as rev 10's single hash. "What policy governed event N"
+  must stay a one-join question.
+- **D2, trusted input:** under rev 10 no input but the holder's own
+  speech could hold or take the floor. v2's yield shields and
+  barge-in convert SPEECH REPORTS into floor-control levers. Speech-
+  phase reports are therefore AUTHENTICATED TRANSPORT INPUT: a
+  transport MUST NOT forward `kind: "human"` phase reports on
+  unverified attribution (a mis-attributed "human started speaking"
+  is a denial primitive; a spoofed barge-in revokes a grant), and the
+  library TRUSTS the transport's `kind` claim for unjoined speakers
+  (v2 room.ts:2075 — verified at source). The concrete form is a
+  trust-tier table at the transport (the rig's: mouth truth lines
+  reported by the mouth itself; echo/seed noise never reported;
+  enrolled agent voices never count as human; enrolled humans; then
+  guests) — see anima_dev/floor_control_rig_integration.md §4.
+- **D3, instrument-calibrated timing:** a voice room's timing preset
+  is calibrated against the EARS' REPORT LATENCY, not the room's
+  rhythm. (The shipped voiceAttendRig preset's 2.5 s human yield
+  lapses between real human sentences under a 5 s-chunk transcriber
+  reporting ~1 s late; the shield must outlast the instrument's
+  cadence, not the speaker's.)
+
+- **D4, symmetric witness and standing (Ra's review, 12/10):** the
+  human/agent asymmetry in v2 is an ENFORCEMENT asymmetry, never a
+  STANDING asymmetry, and rev 11 says so in protocol language: the
+  arbiter can stop only consenting mouths (an agent's player obeys a
+  revoke; a human's voice has no enforcement path), so "humans speak
+  freely" is non-enforceability, not rank. Three consequences:
+  (a) the barge-in and yield policies are PER-CONTRACT choices, and
+  symmetric or agent-majority rooms are first-class (v2's own
+  socialText/generalText presets zero the voice windows; a room may
+  set onHumanBargeIn "ignore" and humanYieldMs 0 and owes nobody an
+  apology); (b) `kind` selects which enforcement paths exist, never
+  whose speech has standing in the record; (c) THE RECORD IS
+  SYMMETRIC EVEN WHERE ENFORCEMENT CANNOT BE — every
+  speaking-over-the-holder event enters the event log whatever the
+  speaker's kind and whatever the policy. "Ignore" governs the
+  floor's response, not the witness. (v2 at 558b1a7 does not yet
+  witness ignore-mode human barge-ins — filed as floor-arbiter-v2
+  issue #6; until fixed, embedders wanting the symmetric record run
+  notify-mode and treat the notification as log-only.)
+
+### Open-questions ledger updates (§11)
+
+- §11.1 (bid-content privacy floor): partially answered in v2 —
+  `queueVisibility: "digests-only"` withholds payload and subjectRef
+  from other participants at both the view and adapter layers; the
+  adapter's redaction over-redacts (the safe direction). A protocol-
+  level floor remains undeclared.
+- FINDING-13 (restart gap): v2's restore semantics are the
+  implemented answer — grants and holds never survive restart; every
+  durable bid returns `stale` and must be reaffirmed through
+  validating paths.
+
+### Adoption receipts
+
+Code read 2026-12-09 (two full-source reads + spot verification;
+anima_dev/floor_arbiter_comparison.md rev 2); suites 37/37 (v2) and
+45/45 (v1) on bun 1.4.3; follow-ups filed as floor-arbiter-v2 #1–#5
+and floor-arbiter #1 (a reproduced restore defect in v1, which
+remains the safer minimal machine for a max-auditability text-room
+arbiter and is kept, not archived).
 
 ---
 
